@@ -372,8 +372,7 @@ function makeDb(code){
       reply:"Reply", replyPh:"Write a reply…", replySend:"Send reply", replyFail:"Couldn't send the reply. Check your connection and try again.",
       now:"just now", mins:n=>n+" min ago", hrs:n=>n+" h ago", yday:"yesterday", days:n=>n+" days ago",
       wyrTitle:"Would you rather…? 🤔", 
-      wyrAsk:"Pick one. No take-backs: once you lock it in, it's final! 🎅",
-      wyrConfirm:"Tap it again to lock it in 🔒", wyrNotYet:"You haven't voted yet. Results show after you pick.",
+      wyrAsk:"Pick one. No take-backs! 🎅", wyrNotYet:"You haven't voted yet.",
       wyrLocked:"🔒 You voted. Your answer is final.", wyrMine:"✓ Your pick", wyrOr:"or",
       wyrVotes:n=>n===1?"1 vote":n+" votes", wyrTotal:n=>n===1?"1 vote so far":n+" votes so far",
       wyrNext:(hh,mm)=>`New question in ${hh}h ${mm}m`, wyrOver:"That was the last one. Merry Christmas! 🎄",
@@ -414,8 +413,7 @@ function makeDb(code){
       reply:"ردّ", replyPh:"اكتب رداً…", replySend:"إرسال الرد", replyFail:"تعذّر إرسال الرد. تحقّق من الاتصال وحاول مجدداً.",
       now:"الآن", mins:n=>"منذ "+n+" د", hrs:n=>"منذ "+n+" س", yday:"أمس", days:n=>"منذ "+n+" أيام",
       wyrTitle:"شو بتفضّل…؟ 🤔", 
-      wyrAsk:"اختر واحداً. لا تراجع: بعد التثبيت يصبح اختيارك نهائياً! 🎅",
-      wyrConfirm:"اضغط مرة ثانية للتثبيت 🔒", wyrNotYet:"لم تصوّت بعد. تظهر النتائج بعد اختيارك.",
+      wyrAsk:"اختر واحداً. بلا تراجع! 🎅", wyrNotYet:"لم تصوّت بعد.",
       wyrLocked:"🔒 صوّتّ. اختيارك نهائي.", wyrMine:"✓ اختيارك", wyrOr:"أو",
       wyrVotes:n=>n===1?"صوت واحد":n===2?"صوتان":n+" أصوات", wyrTotal:n=>n===1?"صوت واحد حتى الآن":n===2?"صوتان حتى الآن":n+" أصوات حتى الآن",
       wyrNext:(hh,mm)=>`سؤال جديد بعد ${hh} س ${mm} د`, wyrOver:"كان هذا السؤال الأخير. ميلاد مجيد! 🎄",
@@ -475,7 +473,7 @@ function makeDb(code){
   const ago = ms => { const s=(Date.now()-ms)/1000; if(s<60) return t("now"); if(s<3600) return t("mins",Math.floor(s/60)); if(s<86400) return t("hrs",Math.floor(s/3600)); const d=Math.floor(s/86400); if(d<7) return d===1?t("yday"):t("days",d); return new Date(ms).toLocaleDateString(lang==="ar"?"ar-LB":undefined,{month:"short",day:"numeric"}); };
 
   /* state */
-  let wyrIdx=-1, wyrCounts={a:0,b:0}, wyrUnsub=null, wyrPending=null, wyrBusy=false;
+  let wyrIdx=-1, wyrCounts={a:0,b:0}, wyrUnsub=null, wyrBusy=false;
   let db=null, people=[], posts=[], allReplies=[], peopleLoaded=false, statusKey=null;
   const sectionEls=new Map(), postEls=new Map();
   const status=$("#status");
@@ -778,7 +776,7 @@ function makeDb(code){
   const myVotes=()=>{ try{ return JSON.parse(localStorage.getItem("ss-wyr")||"{}"); }catch(e){ return {}; } };
   function wyrWatch(){
     const i=wyrIndex(); if(i===wyrIdx) return;
-    wyrIdx=i; wyrPending=null; wyrCounts={a:0,b:0}; if(wyrUnsub) wyrUnsub();
+    wyrIdx=i; wyrCounts={a:0,b:0}; if(wyrUnsub) wyrUnsub();
     wyrUnsub=db.doc("wyr/q"+i).watch(d=>{ wyrCounts={a:Math.max(0,(d&&d.a)||0), b:Math.max(0,(d&&d.b)||0)}; renderWyr(); }, ()=>{});
     renderWyr();
   }
@@ -794,7 +792,7 @@ function makeDb(code){
     try{
       await db.doc("wyr/q"+i).merge({[side]: increment(1)});
       const v=myVotes(); v["q"+i]=side; try{ localStorage.setItem("ss-wyr",JSON.stringify(v)); }catch(e){}
-      wyrPending=null; renderWyr(); confetti($("#wyr"));
+      renderWyr(); confetti($("#wyr"));
     }catch(e){ $("#wyr-err").textContent=t("wyrFail"); $("#wyr-err").hidden=false; }
     finally{ wyrBusy=false; }
   }
@@ -803,17 +801,17 @@ function makeDb(code){
     const q=WYR[wyrIdx], mine=myVotes()["q"+wyrIdx]||null;
     box.classList.toggle("voted",!!mine);
     $("#wyr-day").textContent=new Date().toLocaleDateString(lang==="ar"?"ar-LB":"en-US",{timeZone:"Asia/Beirut",month:"long",day:"numeric"});
-    $("#wyr-sub").textContent= mine? t("wyrTotal",wyrCounts.a+wyrCounts.b) : (wyrPending? t("wyrConfirm") : t("wyrAsk"));
+    $("#wyr-sub").textContent= mine? t("wyrTotal",wyrCounts.a+wyrCounts.b) : t("wyrAsk");
     const total=wyrCounts.a+wyrCounts.b;
     const opts=["a","b"].map((side,k)=>{
       const [em,en]=q[k], label=lang==="ar"?q[k+2]:en, n=wyrCounts[side], pct=total?Math.round(n*100/total):0;
       const fill=h("span",{class:"fill"});
-      const b=h("button",{type:"button",class:"wyr-opt"+(mine===side?" picked":""),"aria-pressed":String(!mine&&wyrPending===side)},
+      const b=h("button",{type:"button",class:"wyr-opt"+(mine===side?" picked":""),},
         fill, h("span",{class:"em","aria-hidden":"true",text:em}),
         h("span",{class:"lbl",dir:"auto"}, label, h("span",{class:"mine",text:t("wyrMine")})),
         h("span",{class:"res"}, h("span",{class:"pct",text:pct+"%"}), h("span",{class:"cnt",text:t("wyrVotes",n)})));
       if(mine){ b.disabled=true; b.setAttribute("aria-label",`${label}: ${pct}%, ${t("wyrVotes",n)}${mine===side?", "+t("wyrMine"):""}`); requestAnimationFrame(()=>requestAnimationFrame(()=>{ fill.style.width=pct+"%"; })); }
-      else b.addEventListener("click",()=>{ if(wyrPending===side) lockVote(side); else { wyrPending=side; renderWyr(); } });
+      else b.addEventListener("click",()=>lockVote(side));
       return b;
     });
     $("#wyr-opts").replaceChildren(opts[0], h("div",{class:"wyr-or","aria-hidden":"true",text:t("wyrOr")}), opts[1]);
