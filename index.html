@@ -154,6 +154,40 @@ button{font-family:inherit;cursor:pointer}
 .add-person input{flex:1 1 200px;min-width:0;border:1.5px solid var(--line);border-radius:999px;padding:9px 16px;font:inherit;background:var(--bg);color:var(--ink)}
 footer{text-align:center;color:var(--muted);font-size:.85rem}
 
+/* Daily would-you-rather: two big choices, results hidden until you vote, then bars like a story poll. */
+.wyr{background:linear-gradient(160deg,var(--paper) 55%,var(--tag-2));border:2px solid var(--berry);border-radius:22px;padding:18px 20px 20px;display:flex;flex-direction:column;gap:12px;position:relative;overflow:hidden;box-shadow:0 6px 0 rgba(200,50,59,.12)}
+.wyr-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.wyr h2{font-family:var(--display);color:var(--berry);font-size:2rem;margin:0;line-height:1.1}
+:lang(ar) .wyr h2{font-weight:400}
+.wyr .day{font-size:.82rem;font-weight:800;color:var(--pine);background:var(--tag-3);border-radius:999px;padding:3px 10px;font-variant-numeric:tabular-nums}
+.wyr .sub{margin:0;color:var(--muted);font-size:.92rem}
+.wyr-opts{display:grid;gap:10px}
+.wyr-opt{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;text-align:start;border:2px solid var(--line);background:var(--paper);color:var(--ink);border-radius:16px;padding:14px 16px;font-size:1.05rem;font-weight:700;line-height:1.35;transition:transform .15s,border-color .15s}
+.wyr-opt .em{font-size:1.7rem;flex:none;position:relative}
+.wyr-opt .lbl{flex:1;position:relative;min-width:0;overflow-wrap:anywhere}
+.wyr-opt .res{position:relative;flex:none;text-align:end;font-variant-numeric:tabular-nums;display:none}
+.wyr-opt .pct{font-size:1.3rem;font-weight:800;display:block;line-height:1}
+.wyr-opt .cnt{font-size:.78rem;color:var(--muted);font-weight:700}
+.wyr-opt .fill{position:absolute;inset-block:0;inset-inline-start:0;width:0;background:var(--tag-3);transition:width .9s cubic-bezier(.2,.8,.2,1)}
+.wyr-opt .mine{display:none;position:relative;font-size:.72rem;font-weight:800;color:#fff;background:var(--berry);border-radius:999px;padding:2px 8px;margin-inline-start:6px;vertical-align:middle;white-space:nowrap}
+.wyr:not(.voted) .wyr-opt:hover{border-color:var(--berry);transform:translateY(-2px) rotate(-.4deg)}
+.wyr-opt[aria-pressed="true"]{border-color:var(--berry);box-shadow:0 0 0 2px var(--berry) inset;background:var(--tag-2)}
+.wyr-or{text-align:center;font-family:var(--display);color:var(--gold);font-size:1.4rem;line-height:1;margin:-4px 0}
+:lang(ar) .wyr-or{font-weight:400}
+.wyr.voted .wyr-opt{cursor:default}
+.wyr.voted .wyr-opt .res{display:block}
+.wyr.voted .wyr-opt.picked{border-color:var(--berry);background:var(--paper);box-shadow:none}
+.wyr.voted .wyr-opt.picked .fill{background:var(--tag-2)}
+.wyr.voted .wyr-opt.picked .mine{display:inline-block}
+.wyr.voted .wyr-opt:not(.picked){opacity:.85}
+.wyr-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:.88rem;color:var(--muted)}
+.wyr-foot .lock{font-weight:800;color:var(--pine)}
+.wyr-foot .warn{font-weight:700;color:var(--berry)}
+.wyr-confetti{position:absolute;inset:0;pointer-events:none}
+.wyr-confetti i{position:absolute;top:-12px;width:8px;height:12px;border-radius:2px;animation:wyrfall 1.6s ease-in forwards}
+@keyframes wyrfall{to{transform:translateY(340px) rotate(540deg);opacity:0}}
+@media (prefers-reduced-motion: reduce){.wyr-opt,.wyr-opt .fill{transition:none}.wyr-confetti{display:none}}
+
 @media (prefers-reduced-motion: reduce){.bulb{animation:none}.tag,.tag:hover{transition:none}}
 @media (max-width:480px){.person{padding:0 14px 18px}.person-head h2{font-size:1.8rem}}
 </style>
@@ -237,6 +271,14 @@ footer{text-align:center;color:var(--muted);font-size:.85rem}
     <div class="err" id="gate-err" hidden></div>
   </section>
 
+  <section class="wyr" id="wyr" hidden aria-labelledby="wyr-title">
+    <div class="wyr-head"><h2 id="wyr-title" data-i18n="wyrTitle"></h2><span class="day" id="wyr-day"></span></div>
+    <p class="sub" id="wyr-sub"></p>
+    <div class="wyr-opts" id="wyr-opts"></div>
+    <div class="wyr-foot"><span id="wyr-state"></span><span id="wyr-next"></span></div>
+    <div class="err" id="wyr-err" hidden></div>
+  </section>
+
   <nav class="people" id="nav" aria-label="People" hidden></nav>
   <div id="status" class="notice" hidden></div>
   <main id="sections" style="display:flex;flex-direction:column;gap:40px;padding-top:12px"></main>
@@ -275,7 +317,8 @@ const fs = getFirestore(initializeApp(firebaseConfig));
 function makeDb(code){
   const P = "families/" + code + "/";
   const wrapSnap = s => ({ docs: s.docs.map(d => ({ id: d.id, data: () => d.data() })), metadata: s.metadata });
-  const docApi = r => ({ id: r.id, set: d => setDoc(r, d), update: d => updateDoc(r, d), delete: () => deleteDoc(r),
+  const docApi = r => ({ id: r.id, set: d => setDoc(r, d), merge: d => setDoc(r, d, { merge: true }), update: d => updateDoc(r, d), delete: () => deleteDoc(r),
+    watch: (next, err) => onSnapshot(r, s => next(s.exists() ? s.data() : null), err),
     get: async () => { const s = await getDoc(r); return { id: s.id, exists: s.exists(), data: () => s.data() }; } });
   const queryApi = (path, cons) => ({
     orderBy: (f, dir) => queryApi(path, [...cons, fOrderBy(f, dir || "asc")]),
@@ -327,7 +370,14 @@ function makeDb(code){
       photoAlt:"Photo from a Secret Santa",
       edit:"Edit", save:"Save", edited:"edited", editFail:"Couldn't save the change. Check your connection and try again.",
       reply:"Reply", replyPh:"Write a reply…", replySend:"Send reply", replyFail:"Couldn't send the reply. Check your connection and try again.",
-      now:"just now", mins:n=>n+" min ago", hrs:n=>n+" h ago", yday:"yesterday", days:n=>n+" days ago"
+      now:"just now", mins:n=>n+" min ago", hrs:n=>n+" h ago", yday:"yesterday", days:n=>n+" days ago",
+      wyrTitle:"Would you rather…? 🤔", 
+      wyrAsk:"Pick one. No take-backs: once you lock it in, it's final! 🎅",
+      wyrConfirm:"Tap it again to lock it in 🔒", wyrNotYet:"You haven't voted yet. Results show after you pick.",
+      wyrLocked:"🔒 You voted. Your answer is final.", wyrMine:"✓ Your pick", wyrOr:"or",
+      wyrVotes:n=>n===1?"1 vote":n+" votes", wyrTotal:n=>n===1?"1 vote so far":n+" votes so far",
+      wyrNext:(hh,mm)=>`New question in ${hh}h ${mm}m`, wyrOver:"That was the last one. Merry Christmas! 🎄",
+      wyrFail:"Couldn't save your vote. Check your connection and try again."
     },
     ar: {
       langBtn:"English", h1:"بابا نويل السرّي<span>لعائلة معلولي</span>",
@@ -362,9 +412,41 @@ function makeDb(code){
       photoAlt:"صورة من بابا نويل السرّي",
       edit:"تعديل", save:"حفظ", edited:"معدّل", editFail:"تعذّر حفظ التعديل. تحقّق من الاتصال وحاول مجدداً.",
       reply:"ردّ", replyPh:"اكتب رداً…", replySend:"إرسال الرد", replyFail:"تعذّر إرسال الرد. تحقّق من الاتصال وحاول مجدداً.",
-      now:"الآن", mins:n=>"منذ "+n+" د", hrs:n=>"منذ "+n+" س", yday:"أمس", days:n=>"منذ "+n+" أيام"
+      now:"الآن", mins:n=>"منذ "+n+" د", hrs:n=>"منذ "+n+" س", yday:"أمس", days:n=>"منذ "+n+" أيام",
+      wyrTitle:"شو بتفضّل…؟ 🤔", 
+      wyrAsk:"اختر واحداً. لا تراجع: بعد التثبيت يصبح اختيارك نهائياً! 🎅",
+      wyrConfirm:"اضغط مرة ثانية للتثبيت 🔒", wyrNotYet:"لم تصوّت بعد. تظهر النتائج بعد اختيارك.",
+      wyrLocked:"🔒 صوّتّ. اختيارك نهائي.", wyrMine:"✓ اختيارك", wyrOr:"أو",
+      wyrVotes:n=>n===1?"صوت واحد":n===2?"صوتان":n+" أصوات", wyrTotal:n=>n===1?"صوت واحد حتى الآن":n===2?"صوتان حتى الآن":n+" أصوات حتى الآن",
+      wyrNext:(hh,mm)=>`سؤال جديد بعد ${hh} س ${mm} د`, wyrOver:"كان هذا السؤال الأخير. ميلاد مجيد! 🎄",
+      wyrFail:"تعذّر حفظ صوتك. تحقّق من الاتصال وحاول مجدداً."
     }
   };
+
+  /* One question a day from Dec 10 to Dec 30. Each option: [emoji, English, Arabic]. */
+  const WYR = [
+    [["🎁","Open all your presents on Christmas Eve"],["☀️","Wait until Christmas morning"], "افتح كل هداياك ليلة الميلاد", "انتظر حتى صباح الميلاد"],
+    [["🦌","Have a reindeer as a pet"],["⛄","Have a snowman that never melts and can talk"], "يكون عندك غزال رنة أليف", "يكون عندك رجل ثلج لا يذوب ويحكي"],
+    [["🍪","Only eat Christmas cookies for a week"],["🥗","Never eat a single Christmas sweet again"], "تاكل بس بسكويت الميلاد لأسبوع", "ما تاكل ولا حلوى ميلاد بعد اليوم"],
+    [["🎶","Hear 'Jingle Bells' every time you open your mouth"],["🔔","Have bells ring every time you walk"], "تسمع «جنغل بلز» كل ما تفتح تمّك", "ترنّ أجراس كل ما تمشي"],
+    [["🎅","Be Santa for one night"],["🧝","Be an elf in the workshop for a month"], "تكون بابا نويل لليلة وحدة", "تكون قزماً في المشغل لشهر"],
+    [["🧦","Get socks every Christmas forever"],["❓","Get a mystery gift that could be amazing or terrible"], "تاخد جرابات كل ميلاد للأبد", "تاخد هدية غامضة ممكن تكون رائعة أو فظيعة"],
+    [["🏔️","Spend Christmas in a snowy cabin"],["🏖️","Spend Christmas on a sunny beach"], "تقضي الميلاد بكوخ وسط الثلج", "تقضي الميلاد على بحر مشمس"],
+    [["🎄","Decorate the tree alone, perfectly"],["🤪","Decorate it with the whole family, chaotically"], "تزيّن الشجرة لحالك وبشكل مثالي", "تزيّنها مع كل العيلة وبفوضى"],
+    [["🤐","Know who your Secret Santa is right now"],["🤫","Never find out who it was"], "تعرف مين بابا نويلك السرّي هلّق", "ما تعرف أبداً مين كان"],
+    [["🍫","Have hot chocolate on tap at home"],["🍰","Have a bûche de Noël delivered every day"], "يكون عندك حنفية شوكولا سخنة بالبيت", "يوصلك «بوش دو نويل» كل يوم"],
+    [["🎤","Sing a Christmas song solo at the family dinner"],["💃","Do a Christmas dance in front of everyone"], "تغنّي ترنيمة لحالك على عشا العيلة", "ترقص رقصة ميلاد قدّام الكل"],
+    [["🎬","Watch only Christmas movies until New Year"],["📵","No screens at all until New Year"], "تحضر بس أفلام ميلاد لراس السنة", "ولا شاشة أبداً لراس السنة"],
+    [["🧥","Wear an ugly Christmas sweater every day in December"],["🎩","Wear a Santa hat everywhere, even to work"], "تلبس كنزة ميلاد بشعة كل يوم بكانون الأول", "تلبس طاقية بابا نويل وين ما رحت، حتى عالشغل"],
+    [["🛷","Travel only by sleigh"],["🧹","Have to clean up after all the reindeer"], "تتنقّل بس بالمزلجة", "تنضّف ورا كل غزلان الرنة"],
+    [["🎁","Give one perfect gift"],["📦","Give ten silly little gifts"], "تعطي هدية وحدة مثالية", "تعطي عشر هدايا صغيرة سخيفة"],
+    [["🥶","Be a little too cold all Christmas"],["🥵","Be a little too hot all Christmas"], "تكون بردان شوي كل الميلاد", "تكون شوبان شوي كل الميلاد"],
+    [["🍽️","Cook the whole Christmas dinner"],["🧽","Wash all the dishes after it"], "تطبخ كل عشا الميلاد", "تجلي كل الصحون بعده"],
+    [["❄️","Have snow every day of the year"],["🚫","Never see snow again"], "يكون في ثلج كل يوم بالسنة", "ما تشوف ثلج بحياتك بعد"],
+    [["🕵️","Guess every gift before you open it"],["😲","Always be totally surprised"], "تحزر كل هدية قبل ما تفتحها", "تتفاجأ دايماً مية بالمية"],
+    [["📸","Redo your most awkward family Christmas photo"],["🎥","Have a video of your funniest Christmas moment shown at dinner"], "تعيد أكثر صورة عيلة محرجة إلك", "يعرضوا فيديو أضحك لحظة ميلاد إلك عالعشا"],
+    [["🌟","Put the star on top of the tree every year"],["🍽️","Get the first plate at every Christmas dinner"], "تحط النجمة على راس الشجرة كل سنة", "تاخد أول صحن بكل عشا ميلاد"]
+  ];
   let lang="en"; try{ const s=localStorage.getItem("ss-lang"); if(s==="ar"||s==="en") lang=s; }catch(e){}
   const t=(k,...a)=>{ const v=STR[lang][k]; return typeof v==="function"?v(...a):v; };
 
@@ -393,6 +475,7 @@ function makeDb(code){
   const ago = ms => { const s=(Date.now()-ms)/1000; if(s<60) return t("now"); if(s<3600) return t("mins",Math.floor(s/60)); if(s<86400) return t("hrs",Math.floor(s/3600)); const d=Math.floor(s/86400); if(d<7) return d===1?t("yday"):t("days",d); return new Date(ms).toLocaleDateString(lang==="ar"?"ar-LB":undefined,{month:"short",day:"numeric"}); };
 
   /* state */
+  let wyrIdx=-1, wyrCounts={a:0,b:0}, wyrUnsub=null, wyrPending=null, wyrBusy=false;
   let db=null, people=[], posts=[], allReplies=[], peopleLoaded=false, statusKey=null;
   const sectionEls=new Map(), postEls=new Map();
   const status=$("#status");
@@ -652,7 +735,7 @@ function makeDb(code){
     // rebuild sections and posts so every label switches language
     for(const el of sectionEls.values()) el.remove(); sectionEls.clear(); postEls.clear();
     if(statusKey) setStatus(statusKey);
-    render();
+    render(); renderWyr();
   }
   $("#lang").addEventListener("click",()=>{ lang=lang==="en"?"ar":"en"; try{localStorage.setItem("ss-lang",lang);}catch(e){} applyLang(); });
   applyLang();
@@ -687,8 +770,66 @@ function makeDb(code){
     })}).catch(()=>{});
   }
 
+  /* Daily would-you-rather. Counts live in wyr/q<n> as {a,b}; which side this device picked is kept
+     only on the device (votes are anonymous like posts), and a pick can't be changed once locked in. */
+  /* The day turns over at midnight Beirut time, wherever the phone is. */
+  const beirut=()=>{ const o={}; for(const p of new Intl.DateTimeFormat("en-US",{timeZone:"Asia/Beirut",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",hourCycle:"h23"}).formatToParts(new Date())) o[p.type]=+p.value; return o; };
+  const wyrIndex=()=>{ const b=beirut(); return Math.max(0,Math.min(WYR.length-1,Math.round((Date.UTC(b.year,b.month-1,b.day)-Date.UTC(2026,11,10))/86400000))); };
+  const myVotes=()=>{ try{ return JSON.parse(localStorage.getItem("ss-wyr")||"{}"); }catch(e){ return {}; } };
+  function wyrWatch(){
+    const i=wyrIndex(); if(i===wyrIdx) return;
+    wyrIdx=i; wyrPending=null; wyrCounts={a:0,b:0}; if(wyrUnsub) wyrUnsub();
+    wyrUnsub=db.doc("wyr/q"+i).watch(d=>{ wyrCounts={a:Math.max(0,(d&&d.a)||0), b:Math.max(0,(d&&d.b)||0)}; renderWyr(); }, ()=>{});
+    renderWyr();
+  }
+  function confetti(box){
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const layer=h("div",{class:"wyr-confetti","aria-hidden":"true"}); const cols=["#e5484d","#f2c14e","#3aa070","#4fa3e0","#f07ac0"];
+    for(let i=0;i<40;i++){ const p=h("i"); p.style.left=Math.random()*100+"%"; p.style.background=cols[i%cols.length]; p.style.animationDelay=Math.random()*.4+"s"; layer.append(p); }
+    box.append(layer); setTimeout(()=>layer.remove(),2200);
+  }
+  async function lockVote(side){
+    if(wyrBusy) return; wyrBusy=true; $("#wyr-err").hidden=true;
+    const i=wyrIdx;
+    try{
+      await db.doc("wyr/q"+i).merge({[side]: increment(1)});
+      const v=myVotes(); v["q"+i]=side; try{ localStorage.setItem("ss-wyr",JSON.stringify(v)); }catch(e){}
+      wyrPending=null; renderWyr(); confetti($("#wyr"));
+    }catch(e){ $("#wyr-err").textContent=t("wyrFail"); $("#wyr-err").hidden=false; }
+    finally{ wyrBusy=false; }
+  }
+  function renderWyr(){
+    const box=$("#wyr"); if(!db||wyrIdx<0) return; box.hidden=false;
+    const q=WYR[wyrIdx], mine=myVotes()["q"+wyrIdx]||null;
+    box.classList.toggle("voted",!!mine);
+    $("#wyr-day").textContent=new Date().toLocaleDateString(lang==="ar"?"ar-LB":"en-US",{timeZone:"Asia/Beirut",month:"long",day:"numeric"});
+    $("#wyr-sub").textContent= mine? t("wyrTotal",wyrCounts.a+wyrCounts.b) : (wyrPending? t("wyrConfirm") : t("wyrAsk"));
+    const total=wyrCounts.a+wyrCounts.b;
+    const opts=["a","b"].map((side,k)=>{
+      const [em,en]=q[k], label=lang==="ar"?q[k+2]:en, n=wyrCounts[side], pct=total?Math.round(n*100/total):0;
+      const fill=h("span",{class:"fill"});
+      const b=h("button",{type:"button",class:"wyr-opt"+(mine===side?" picked":""),"aria-pressed":String(!mine&&wyrPending===side)},
+        fill, h("span",{class:"em","aria-hidden":"true",text:em}),
+        h("span",{class:"lbl",dir:"auto"}, label, h("span",{class:"mine",text:t("wyrMine")})),
+        h("span",{class:"res"}, h("span",{class:"pct",text:pct+"%"}), h("span",{class:"cnt",text:t("wyrVotes",n)})));
+      if(mine){ b.disabled=true; b.setAttribute("aria-label",`${label}: ${pct}%, ${t("wyrVotes",n)}${mine===side?", "+t("wyrMine"):""}`); requestAnimationFrame(()=>requestAnimationFrame(()=>{ fill.style.width=pct+"%"; })); }
+      else b.addEventListener("click",()=>{ if(wyrPending===side) lockVote(side); else { wyrPending=side; renderWyr(); } });
+      return b;
+    });
+    $("#wyr-opts").replaceChildren(opts[0], h("div",{class:"wyr-or","aria-hidden":"true",text:t("wyrOr")}), opts[1]);
+    $("#wyr-state").className= mine?"lock":"warn"; $("#wyr-state").textContent= mine? t("wyrLocked") : t("wyrNotYet");
+    wyrTick();
+  }
+  function wyrTick(){
+    if(wyrIdx<0) return;
+    if(wyrIdx>=WYR.length-1){ $("#wyr-next").textContent=t("wyrOver"); return; }
+    const b=beirut(), m=Math.max(0,1440-(b.hour*60+b.minute));
+    $("#wyr-next").textContent=t("wyrNext",Math.floor(m/60),m%60);
+  }
+  setInterval(()=>{ if(db){ wyrWatch(); wyrTick(); } },30000);
+
   function start(d){
-    db=d; $("#nav").hidden=false; setStatus("loading");
+    db=d; $("#nav").hidden=false; setStatus("loading"); wyrWatch();
     d.doc("config/notify").get().then(s=>{ if(s.exists) notifyTopic=s.data().ntfyTopic||null; }).catch(()=>{});
     let got=0; const timer=setTimeout(()=>{ if(got<2) setStatus("slow"); },10000);
     const done=()=>{ if(++got===2) clearTimeout(timer); };
