@@ -765,32 +765,38 @@ function makeDb(code){
     if(!ntfyDebug) return;
     const el=$("#ntfy-debug-log"); if(el.textContent.startsWith("Waiting")) el.textContent=""; el.textContent=(stamp+"  "+line+"\n"+el.textContent).slice(0,4000);
   }
-  async function sendNtfy(payload){
-    if(!notifyTopic){ const m="Not sent: no topic ("+notifyTopicState+")"; console.warn("[ntfy]",m); ntfyLog(m); return; }
+  /* Each attempt is also recorded in notifyLog so failures on other people's phones show up in the
+     Firebase console. Only time, result and error are kept: nothing about the device or the post. */
+  function ntfyRecord(kind, ok, detail){
+    if(!db) return;
+    db.collection("notifyLog").add({at:Date.now(), kind, ok, detail:String(detail).slice(0,200)}).catch(()=>{});
+  }
+  async function sendNtfy(payload, kind){
+    if(!notifyTopic){ const m="Not sent: no topic ("+notifyTopicState+")"; console.warn("[ntfy]",m); ntfyLog(m); ntfyRecord(kind,false,m); return; }
     try{
       const res=await fetch("https://ntfy.sh/", { method:"POST", body: JSON.stringify({topic: notifyTopic, ...payload}) });
       const body=(await res.text().catch(()=>"")).slice(0,300);
-      if(res.ok){ ntfyLog("Sent \""+payload.title+"\" (HTTP "+res.status+")"); }
-      else { console.error("[ntfy] HTTP",res.status,body); ntfyLog("FAILED: HTTP "+res.status+" "+body); }
-    }catch(e){ console.error("[ntfy] request failed",e); ntfyLog("FAILED: request error: "+(e&&e.message||e)+" (network, ad blocker, or ntfy.sh blocked)"); }
+      if(res.ok){ ntfyLog("Sent \""+payload.title+"\" (HTTP "+res.status+")"); ntfyRecord(kind,true,"HTTP "+res.status); }
+      else { console.error("[ntfy] HTTP",res.status,body); ntfyLog("FAILED: HTTP "+res.status+" "+body); ntfyRecord(kind,false,"HTTP "+res.status+" "+body); }
+    }catch(e){ const m="request error: "+(e&&e.message||e); console.error("[ntfy]",m); ntfyLog("FAILED: "+m+" (network, ad blocker, or ntfy.sh blocked)"); ntfyRecord(kind,false,m); }
   }
   if(ntfyDebug){
     $("#ntfy-debug").hidden=false;
     try{ const last=localStorage.getItem("ss-ntfy-last"); if(last) $("#ntfy-debug-log").textContent="Last result on this device: "+last; }catch(e){}
-    $("#ntfy-test").addEventListener("click",()=>sendNtfy({title:"Test from the Secret Santa page", message:"If you see this, notifications work.", tags:["white_check_mark"]}));
+    $("#ntfy-test").addEventListener("click",()=>sendNtfy({title:"Test from the Secret Santa page", message:"If you see this, notifications work.", tags:["white_check_mark"]}, "test"));
   }
   function notifyOrganizer(person, doc){
     const what = doc.kind==="image"?"a photo":doc.kind==="voice"?"a voice note":"a note";
     const preview = (doc.text||"").slice(0,120);
     sendNtfy({ title: "New surprise for "+person.name,
       message: "Someone left "+what+(preview?": "+preview:"."), tags:["gift"],
-      click: location.origin+location.pathname+"#p-"+person.id });
+      click: location.origin+location.pathname+"#p-"+person.id }, "post");
   }
   function notifyReply(post, text){
     const person=people.find(x=>x.id===post.to); const name=person?person.name:"someone";
     sendNtfy({ title: "New reply in "+name+"'s stocking",
       message: "Someone replied: "+text.slice(0,120), tags:["speech_balloon"],
-      click: location.origin+location.pathname+"#p-"+post.to });
+      click: location.origin+location.pathname+"#p-"+post.to }, "reply");
   }
 
   /* Daily would-you-rather. Counts live in wyr/q<n> as {a,b}; which side this device picked is kept
