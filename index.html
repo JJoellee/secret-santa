@@ -107,6 +107,8 @@ button{font-family:inherit;cursor:pointer}
 .composer-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .hint{font-size:.85rem;color:var(--muted)}
 .err{color:var(--berry);font-weight:700;font-size:.9rem}
+#ntfy-debug{margin:24px 0 0;padding:12px 14px;border:1.5px dashed var(--line);border-radius:12px;background:var(--paper);font-size:.85rem;display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+#ntfy-debug pre{margin:0;white-space:pre-wrap;word-break:break-word;font-size:.8rem}
 
 .posts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:18px;margin-top:18px;align-items:start}
 .empty{color:var(--muted);font-size:.95rem;margin-top:14px;display:flex;align-items:center;gap:10px}
@@ -292,6 +294,12 @@ footer{text-align:center;color:var(--muted);font-size:.85rem}
       <button class="btn" type="submit" data-i18n="addBtn"></button>
     </form>
     <div class="err" id="add-err" hidden></div>
+  </section>
+
+  <section id="ntfy-debug" hidden>
+    <strong>Notification debug</strong>
+    <pre id="ntfy-debug-log">Waiting for the mailbox to open…</pre>
+    <button class="btn small" type="button" id="ntfy-test">Send a test notification</button>
   </section>
 
   <footer><span data-i18n="footer"></span> <button class="link" type="button" id="forget" hidden data-i18n="forget"></button></footer>
@@ -747,25 +755,42 @@ function makeDb(code){
   });
 
   /* Organizer alert: the ntfy channel name lives in Firestore behind the family code, not in this public file. */
-  let notifyTopic=null;
+  let notifyTopic=null, notifyTopicState="not loaded yet";
+  /* Open the page with ?debug to see a panel with the result of every notification this device sends.
+     Every failure is also logged in the browser console and kept on the device under ss-ntfy-last. */
+  const ntfyDebug=new URLSearchParams(location.search).has("debug");
+  function ntfyLog(line){
+    const stamp=new Date().toLocaleTimeString();
+    try{ localStorage.setItem("ss-ntfy-last",stamp+" "+line); }catch(e){}
+    if(!ntfyDebug) return;
+    const el=$("#ntfy-debug-log"); if(el.textContent.startsWith("Waiting")) el.textContent=""; el.textContent=(stamp+"  "+line+"\n"+el.textContent).slice(0,4000);
+  }
+  async function sendNtfy(payload){
+    if(!notifyTopic){ const m="Not sent: no topic ("+notifyTopicState+")"; console.warn("[ntfy]",m); ntfyLog(m); return; }
+    try{
+      const res=await fetch("https://ntfy.sh/", { method:"POST", body: JSON.stringify({topic: notifyTopic, ...payload}) });
+      const body=(await res.text().catch(()=>"")).slice(0,300);
+      if(res.ok){ ntfyLog("Sent \""+payload.title+"\" (HTTP "+res.status+")"); }
+      else { console.error("[ntfy] HTTP",res.status,body); ntfyLog("FAILED: HTTP "+res.status+" "+body); }
+    }catch(e){ console.error("[ntfy] request failed",e); ntfyLog("FAILED: request error: "+(e&&e.message||e)+" (network, ad blocker, or ntfy.sh blocked)"); }
+  }
+  if(ntfyDebug){
+    $("#ntfy-debug").hidden=false;
+    try{ const last=localStorage.getItem("ss-ntfy-last"); if(last) $("#ntfy-debug-log").textContent="Last result on this device: "+last; }catch(e){}
+    $("#ntfy-test").addEventListener("click",()=>sendNtfy({title:"Test from the Secret Santa page", message:"If you see this, notifications work.", tags:["white_check_mark"]}));
+  }
   function notifyOrganizer(person, doc){
-    if(!notifyTopic) return;
     const what = doc.kind==="image"?"a photo":doc.kind==="voice"?"a voice note":"a note";
     const preview = (doc.text||"").slice(0,120);
-    fetch("https://ntfy.sh/", { method:"POST", body: JSON.stringify({
-      topic: notifyTopic, title: "New surprise for "+person.name,
+    sendNtfy({ title: "New surprise for "+person.name,
       message: "Someone left "+what+(preview?": "+preview:"."), tags:["gift"],
-      click: location.origin+location.pathname+"#p-"+person.id
-    })}).catch(()=>{});
+      click: location.origin+location.pathname+"#p-"+person.id });
   }
   function notifyReply(post, text){
-    if(!notifyTopic) return;
     const person=people.find(x=>x.id===post.to); const name=person?person.name:"someone";
-    fetch("https://ntfy.sh/", { method:"POST", body: JSON.stringify({
-      topic: notifyTopic, title: "New reply in "+name+"'s stocking",
+    sendNtfy({ title: "New reply in "+name+"'s stocking",
       message: "Someone replied: "+text.slice(0,120), tags:["speech_balloon"],
-      click: location.origin+location.pathname+"#p-"+post.to
-    })}).catch(()=>{});
+      click: location.origin+location.pathname+"#p-"+post.to });
   }
 
   /* Daily would-you-rather. Counts live in wyr/q<n> as {a,b}; which side this device picked is kept
@@ -828,7 +853,12 @@ function makeDb(code){
 
   function start(d){
     db=d; $("#nav").hidden=false; setStatus("loading"); wyrWatch();
-    d.doc("config/notify").get().then(s=>{ if(s.exists) notifyTopic=s.data().ntfyTopic||null; }).catch(()=>{});
+    d.doc("config/notify").get().then(s=>{
+      notifyTopic= s.exists ? String(s.data().ntfyTopic||"").trim()||null : null;
+      notifyTopicState= !s.exists ? "config/notify document missing" : notifyTopic ? "loaded" : "ntfyTopic field empty";
+      if(!notifyTopic) console.warn("[ntfy]",notifyTopicState);
+      ntfyLog("Topic "+notifyTopicState+(notifyTopic?": …"+notifyTopic.slice(-4):""));
+    }).catch(e=>{ notifyTopicState="couldn't read config/notify: "+(e&&e.code||e); console.error("[ntfy]",notifyTopicState); ntfyLog(notifyTopicState); });
     let got=0; const timer=setTimeout(()=>{ if(got<2) setStatus("slow"); },10000);
     const done=()=>{ if(++got===2) clearTimeout(timer); };
     let d1=false,d2=false, jumped=false;
