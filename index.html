@@ -755,7 +755,10 @@ function makeDb(code){
   });
 
   /* Organizer alert: the ntfy channel name lives in Firestore behind the family code, not in this public file. */
-  let notifyTopic=null, notifyTopicState="not loaded yet";
+  /* ntfy.sh refuses publishes sent from web pages, so notifications go through a small Google Apps
+     Script relay (notify-relay/Code.gs) that forwards them to ntfy. Its URL is kept in Firestore at
+     config/notify.relayUrl; the topic is known only to the relay. */
+  let relayUrl=null, relayState="not loaded yet", familyCode=null;
   /* Open the page with ?debug to see a panel with the result of every notification this device sends.
      Every failure is also logged in the browser console and kept on the device under ss-ntfy-last. */
   const ntfyDebug=new URLSearchParams(location.search).has("debug");
@@ -772,13 +775,15 @@ function makeDb(code){
     db.collection("notifyLog").add({at:Date.now(), kind, ok, detail:String(detail).slice(0,200)}).catch(()=>{});
   }
   async function sendNtfy(payload, kind){
-    if(!notifyTopic){ const m="Not sent: no topic ("+notifyTopicState+")"; console.warn("[ntfy]",m); ntfyLog(m); ntfyRecord(kind,false,m); return; }
+    if(!relayUrl){ const m="Not sent: no relay ("+relayState+")"; console.warn("[ntfy]",m); ntfyLog(m); ntfyRecord(kind,false,m); return; }
     try{
-      const res=await fetch("https://ntfy.sh/", { method:"POST", body: JSON.stringify({topic: notifyTopic, ...payload}) });
-      const body=(await res.text().catch(()=>"")).slice(0,300);
-      if(res.ok){ ntfyLog("Sent \""+payload.title+"\" (HTTP "+res.status+")"); ntfyRecord(kind,true,"HTTP "+res.status); }
-      else { console.error("[ntfy] HTTP",res.status,body); ntfyLog("FAILED: HTTP "+res.status+" "+body); ntfyRecord(kind,false,"HTTP "+res.status+" "+body); }
-    }catch(e){ const m="request error: "+(e&&e.message||e); console.error("[ntfy]",m); ntfyLog("FAILED: "+m+" (network, ad blocker, or ntfy.sh blocked)"); ntfyRecord(kind,false,m); }
+      // a plain-text body keeps this a simple request, so the browser sends no preflight to Apps Script
+      const res=await fetch(relayUrl, { method:"POST", body: JSON.stringify({code: familyCode, ...payload}) });
+      const text=(await res.text().catch(()=>"")).slice(0,300);
+      let r=null; try{ r=JSON.parse(text); }catch(e){}
+      if(r&&r.ok){ ntfyLog("Sent \""+payload.title+"\""); ntfyRecord(kind,true,"relay: sent"); }
+      else { const m= r? "relay "+r.status+": "+r.detail : "HTTP "+res.status+" "+text; console.error("[ntfy]",m); ntfyLog("FAILED: "+m); ntfyRecord(kind,false,m); }
+    }catch(e){ const m="request error: "+(e&&e.message||e); console.error("[ntfy]",m); ntfyLog("FAILED: "+m+" (network or relay unreachable)"); ntfyRecord(kind,false,m); }
   }
   if(ntfyDebug){
     $("#ntfy-debug").hidden=false;
@@ -857,14 +862,15 @@ function makeDb(code){
   }
   setInterval(()=>{ if(db){ wyrWatch(); wyrTick(); } },30000);
 
-  function start(d){
-    db=d; $("#nav").hidden=false; setStatus("loading"); wyrWatch();
+  function start(d, code){
+    db=d; familyCode=code; $("#nav").hidden=false; setStatus("loading"); wyrWatch();
     d.doc("config/notify").get().then(s=>{
-      notifyTopic= s.exists ? String(s.data().ntfyTopic||"").trim()||null : null;
-      notifyTopicState= !s.exists ? "config/notify document missing" : notifyTopic ? "loaded" : "ntfyTopic field empty";
-      if(!notifyTopic) console.warn("[ntfy]",notifyTopicState);
-      ntfyLog("Topic "+notifyTopicState+(notifyTopic?": …"+notifyTopic.slice(-4):""));
-    }).catch(e=>{ notifyTopicState="couldn't read config/notify: "+(e&&e.code||e); console.error("[ntfy]",notifyTopicState); ntfyLog(notifyTopicState); });
+      const u= s.exists ? String(s.data().relayUrl||"").trim() : "";
+      relayUrl= /^https:\/\/script\.google\.com\//.test(u) ? u : null;
+      relayState= !s.exists ? "config/notify document missing" : relayUrl ? "loaded" : u ? "relayUrl is not a script.google.com URL" : "relayUrl field missing";
+      if(!relayUrl) console.warn("[ntfy]",relayState);
+      ntfyLog("Relay "+relayState);
+    }).catch(e=>{ relayState="couldn't read config/notify: "+(e&&e.code||e); console.error("[ntfy]",relayState); ntfyLog(relayState); });
     let got=0; const timer=setTimeout(()=>{ if(got<2) setStatus("slow"); },10000);
     const done=()=>{ if(++got===2) clearTimeout(timer); };
     let d1=false,d2=false, jumped=false;
@@ -883,7 +889,7 @@ function makeDb(code){
       await d.collection("people").limit(1).get(); // rejected by the server unless the code is right
       try{ localStorage.setItem("ss-code",code); }catch(e){}
       gate.hidden=true; $("#forget").hidden=false;
-      start(d);
+      start(d, code);
     }catch(e){
       try{ localStorage.removeItem("ss-code"); }catch(_){}
       gate.hidden=false;
