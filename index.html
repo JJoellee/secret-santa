@@ -758,8 +758,7 @@ function makeDb(code){
   /* ntfy.sh refuses publishes sent from web pages, so notifications go through a small Google Apps
      Script relay (notify-relay/Code.gs) that forwards them to ntfy. Its URL is kept in Firestore at
      config/notify.relayUrl; the topic is known only to the relay. */
-  let relayUrl=null, relayState="not loaded yet", familyCode=null, relayReady=null, relayLoaded;
-  relayReady=new Promise(r=>relayLoaded=r);
+  let relayUrl=null, relayState="not loaded yet", familyCode=null;
   /* Open the page with ?debug to see a panel with the result of every notification this device sends.
      Every failure is also logged in the browser console and kept on the device under ss-ntfy-last. */
   const ntfyDebug=new URLSearchParams(location.search).has("debug");
@@ -776,7 +775,6 @@ function makeDb(code){
     db.collection("notifyLog").add({at:Date.now(), kind, ok, detail:String(detail).slice(0,200)}).catch(()=>{});
   }
   async function sendNtfy(payload, kind){
-    if(!relayUrl) await Promise.race([relayReady, new Promise(r=>setTimeout(r,15000))]);
     if(!relayUrl){ const m="Not sent: no relay ("+relayState+")"; console.warn("[ntfy]",m); ntfyLog(m); ntfyRecord(kind,false,m); return; }
     try{
       // a plain-text body keeps this a simple request, so the browser sends no preflight to Apps Script
@@ -871,8 +869,8 @@ function makeDb(code){
       relayUrl= /^https:\/\/script\.google\.com\//.test(u) ? u : null;
       relayState= !s.exists ? "config/notify document missing" : relayUrl ? "loaded" : u ? "relayUrl is not a script.google.com URL" : "relayUrl field missing";
       if(!relayUrl) console.warn("[ntfy]",relayState);
-      ntfyLog("Relay "+relayState); relayLoaded();
-    }).catch(e=>{ relayState="couldn't read config/notify: "+(e&&e.code||e); console.error("[ntfy]",relayState); ntfyLog(relayState); relayLoaded(); });
+      ntfyLog("Relay "+relayState);
+    }).catch(e=>{ relayState="couldn't read config/notify: "+(e&&e.code||e); console.error("[ntfy]",relayState); ntfyLog(relayState); });
     let got=0; const timer=setTimeout(()=>{ if(got<2) setStatus("slow"); },10000);
     const done=()=>{ if(++got===2) clearTimeout(timer); };
     let d1=false,d2=false, jumped=false;
