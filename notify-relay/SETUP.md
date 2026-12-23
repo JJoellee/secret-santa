@@ -1,11 +1,11 @@
 # Notification relay setup
 
-ntfy.sh refuses publishes sent straight from a web page, so the Secret Santa page sends each
-notification to this small Google Apps Script instead. The script checks it and forwards it to
-ntfy.sh. It's free and needs no credit card.
+When someone leaves a post or a reply, the page sends it to this small Google Apps Script, which
+checks it and emails the addresses in its settings. The Gmail app shows each email as a phone
+notification. It's free and needs no credit card.
 
-You need: the family code, and the ntfy topic (it's in Firestore at `config/notify` → `ntfyTopic`).
-Neither goes in this repository: both are kept in the script's settings.
+You need: the family code and the list of email addresses. Neither goes in this repository: both
+are kept in the script's settings.
 
 ## 1. Create the script
 
@@ -18,7 +18,7 @@ Neither goes in this repository: both are kept in the script's settings.
 1. In the left sidebar click ⚙️ **Project Settings**.
 2. Scroll to **Script Properties** → **Add script property**, and add two:
    - `FAMILY_CODE` = the family code
-   - `NTFY_TOPIC` = the ntfy topic
+   - `NOTIFY_EMAILS` = the addresses to email, separated by commas
 3. Click **Save script properties**.
 
 ## 3. Send yourself a test
@@ -27,9 +27,9 @@ Neither goes in this repository: both are kept in the script's settings.
 2. In the toolbar's function menu pick **testNotification**, then click ▶ **Run**.
 3. Google asks for permission. Click **Review permissions** and pick your account. If it says
    "Google hasn't verified this app", click **Advanced** → **Go to Secret Santa relay (unsafe)**.
-   It's your own script; it only needs permission to reach ntfy.sh. Then click **Allow**.
-4. Your subscribed devices should get **"Test from the relay"**. The log at the bottom shows
-   `"detail":"sent"`.
+   It's your own script; it only needs permission to send email as you. Then click **Allow**.
+4. Everyone on the list should get an email **"✅ Test from the relay"**. The log at the bottom
+   shows `"detail":"sent"`.
 
 ## 4. Publish it as a web app
 
@@ -43,21 +43,30 @@ Neither goes in this repository: both are kept in the script's settings.
 
 1. In the Firebase console open Firestore → `families` → *your family code* → `config` → `notify`.
 2. Click **Add field**: name `relayUrl`, type `string`, value the Web app URL. Click **Add**.
-3. Optional: delete the old `ntfyTopic` field. The page no longer uses it, and only the script knows the topic now.
+3. Optional: delete the old `ntfyTopic` field. Nothing uses it any more.
 
 ## 6. Check from the page
 
-Open <https://jjoellee.github.io/secret-santa/?debug>, scroll to the bottom, and tap
-**Send a test notification**. The panel should show `Relay loaded` and then `Sent`.
+Open <https://jjoellee.github.io/secret-santa/?debug>, enter the family code, wait for
+`Relay loaded` at the bottom, and tap **Send a test notification**. The panel should show `Sent`.
 
 ## Changing the script later
 
 Edits are not live until you redeploy: **Deploy** → **Manage deployments** → ✏️ → Version:
-**New version** → **Deploy**. The URL stays the same.
+**New version** → **Deploy**. The URL stays the same. Changing Script Properties (like adding an
+email address) needs no redeploy.
+
+## Moving from the ntfy version
+
+If you set the relay up before it sent email: paste the new `Code.gs` and save, add
+`NOTIFY_EMAILS`, delete `NTFY_TOPIC`, run **testNotification** once to allow sending email, then
+redeploy a new version as above. The URL stays the same.
 
 ## What the relay refuses
 
 - Requests without the right family code (`403`).
-- More than 20 messages a minute or 300 a day (`429`).
-- It only ever sends to the topic in its settings, trims titles to 100 and messages to 300
-  characters, keeps only known tags, and replaces any link that doesn't point at the Secret Santa page.
+- More than 10 emails a minute or 100 a day, or Gmail's own daily quota running out (`429`).
+  A personal Google account may email about 100 recipients a day, and each address on the list
+  counts: with 5 addresses that's about 20 notifications a day.
+- It only ever emails the list in its settings, sends plain text only, trims subjects to 100 and
+  messages to 300 characters, and replaces any link that doesn't point at the Secret Santa page.

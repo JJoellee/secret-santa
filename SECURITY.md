@@ -2,7 +2,7 @@
 
 The page, its Firebase settings and this repository are public. That's normal for a Firebase app:
 the Firebase API key only names the project, it isn't a password. What keeps the mailbox private is
-the family code and the Firestore rules. Never commit the family code or the ntfy topic here.
+the family code and the Firestore rules. Never commit the family code or the notification email addresses here.
 
 ## Audit, December 2026
 
@@ -12,9 +12,9 @@ the family code and the Firestore rules. Never commit the family code or the ntf
 | 2 | Anyone with the code could write anything anywhere under the family: delete every post and person, change `config/notify`, store junk until the free quota fills up and the mailbox stops working. The hidden "remove" links only hid buttons. | **High** | Fixed by [`firestore.rules`](firestore.rules): each collection allows only what the page does, with shapes and sizes checked, and nothing can be deleted from the page. |
 | 3 | A post's image could be any web address, so a crafted post could load a picture from someone's server and record the IP address of everyone who opens the mailbox. | Medium | Fixed: the page shows only images stored in the post, and the rules accept only those. |
 | 4 | No Content-Security-Policy: if a bug ever let a post inject code, it could send data anywhere. | Low (no such bug found) | Fixed: the page may only talk to Firebase, Google Fonts and the notification relay. |
-| 5 | The ntfy topic was readable by anyone with the code, so they could subscribe and see notification previews. | Low | Fixed: only the relay knows the topic now. The migration doesn't copy it. |
+| 5 | The ntfy topic was readable by anyone with the code, so they could subscribe and see notification previews. | Low | Fixed: notifications are now emails sent by the relay, and the migration doesn't copy the old topic. |
 | 6 | Displayed text (names, posts, replies) is always inserted as plain text, and stickers are checked against a fixed list. | — | No issue found. |
-| 7 | The relay ([`notify-relay/Code.gs`](notify-relay/Code.gs)) checks the family code, only sends to its own topic, and limits sizes and rate. | — | No issue found. |
+| 7 | The relay ([`notify-relay/Code.gs`](notify-relay/Code.gs)) checks the family code, only emails the list in its settings, sends plain text, and limits sizes and rate. | — | No issue found. |
 
 ## Moving to the new code
 

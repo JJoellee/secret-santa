@@ -759,9 +759,9 @@ function makeDb(code){
   });
 
   /* Organizer alert: the ntfy channel name lives in Firestore behind the family code, not in this public file. */
-  /* ntfy.sh refuses publishes sent from web pages, so notifications go through a small Google Apps
-     Script relay (notify-relay/Code.gs) that forwards them to ntfy. Its URL is kept in Firestore at
-     config/notify.relayUrl; the topic is known only to the relay. */
+  /* Notifications go through a small Google Apps Script relay (notify-relay/Code.gs) that emails
+     the organizers. Its URL is kept in Firestore at config/notify.relayUrl; the email addresses
+     are known only to the relay. */
   let relayUrl=null, relayState="not loaded yet", familyCode=null;
   /* Open the page with ?debug to see a panel with the result of every notification this device sends.
      Every failure is also logged in the browser console and kept on the device under ss-ntfy-last. */

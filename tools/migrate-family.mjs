@@ -5,7 +5,7 @@
 //
 // The rules must allow reading the old code and writing the new one while this runs (see SECURITY.md).
 // Documents keep their ids, so posts still point at the right people and replies at the right posts.
-// The old ntfy topic is not copied: only the relay needs it now.
+// The old ntfy topic is not copied: notifications are emailed by the relay now.
 
 const KEY = "AIzaSyDqFpwKtMKpPT9mUu-htVtm_3xArZbvbkY";
 const ROOT = "https://firestore.googleapis.com/v1/projects/secret-santa-c2aca/databases/(default)/documents";

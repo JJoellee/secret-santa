@@ -1,35 +1,39 @@
 /**
  * Secret Santa notification relay (Google Apps Script web app).
  *
- * ntfy.sh refuses publishes sent straight from web pages, so the page posts here and this
- * script forwards the message to ntfy from Google's servers.
+ * The page posts here when someone leaves a post or a reply, and this script emails the people
+ * listed in its settings. The Gmail app then shows it as a phone notification.
  *
  * Lockdown:
- *  - The ntfy topic and the family code live in Script Properties, never in a request.
- *    The relay only ever publishes to that one topic.
+ *  - The family code and the email addresses live in Script Properties, never in a request.
+ *    The relay only ever emails that list.
  *  - A request without the right family code is refused.
- *  - Titles, messages and tags are limited in size and to known values; links must
- *    point at the Secret Santa page.
- *  - At most MAX_PER_MINUTE and MAX_PER_DAY messages are forwarded.
+ *  - Subjects and messages are limited in size and sent as plain text; links must point at the
+ *    Secret Santa page.
+ *  - At most MAX_PER_MINUTE and MAX_PER_DAY emails are sent (Gmail allows a personal account
+ *    about 100 recipients a day; each address on the list counts).
  *
  * Script Properties to set (Project Settings > Script Properties):
- *   FAMILY_CODE  the family code people type to open the mailbox
- *   NTFY_TOPIC   the ntfy topic, e.g. maalouly-santa-...
+ *   FAMILY_CODE    the family code people type to open the mailbox
+ *   NOTIFY_EMAILS  the addresses to email, separated by commas
  */
 
 var PAGE_PREFIX = "https://jjoellee.github.io/secret-santa/";
 var ALLOWED_TAGS = ["gift", "speech_balloon", "white_check_mark"];
 var MAX_TITLE = 100;
 var MAX_MESSAGE = 300;
-var MAX_PER_MINUTE = 20;
-var MAX_PER_DAY = 300;
+var MAX_PER_MINUTE = 10;
+var MAX_PER_DAY = 100;
+var TAG_EMOJI = { gift: "🎁", speech_balloon: "💬", white_check_mark: "✅" };
 
 function doPost(e) {
   try {
     var props = PropertiesService.getScriptProperties();
     var code = props.getProperty("FAMILY_CODE");
-    var topic = props.getProperty("NTFY_TOPIC");
-    if (!code || !topic) return reply_(500, "relay not configured: set FAMILY_CODE and NTFY_TOPIC");
+    var emails = String(props.getProperty("NOTIFY_EMAILS") || "").split(",")
+      .map(function (x) { return x.trim(); })
+      .filter(function (x) { return /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(x); });
+    if (!code || !emails.length) return reply_(500, "relay not configured: set FAMILY_CODE and NOTIFY_EMAILS");
 
     var req;
     try { req = JSON.parse((e && e.postData && e.postData.contents) || ""); }
@@ -51,19 +55,16 @@ function doPost(e) {
     var limited = overLimit_();
     if (limited) return reply_(429, limited);
 
-    var payload = { topic: topic, message: message, click: click };
-    if (title) payload.title = title;
-    if (tags.length) payload.tags = tags;
+    if (MailApp.getRemainingDailyQuota() < emails.length) return reply_(429, "Gmail's daily email quota is used up");
 
-    var res = UrlFetchApp.fetch("https://ntfy.sh/", {
-      method: "post",
-      contentType: "application/json",
-      payload: JSON.stringify(payload),
-      muteHttpExceptions: true
+    var emoji = tags.length ? TAG_EMOJI[tags[0]] + " " : "";
+    MailApp.sendEmail({
+      to: emails.join(","),
+      subject: emoji + (title || "Secret Santa").replace(/\s+/g, " "),
+      body: message + "\n\nOpen the mailbox: " + click,
+      name: "Secret Santa mailbox"
     });
-    var status = res.getResponseCode();
-    if (status >= 200 && status < 300) return reply_(200, "sent");
-    return reply_(502, "ntfy answered HTTP " + status + ": " + String(res.getContentText()).slice(0, 200));
+    return reply_(200, "sent");
   } catch (err) {
     return reply_(500, "relay error: " + String(err && err.message || err).slice(0, 200));
   }
@@ -75,7 +76,7 @@ function doGet() {
 }
 
 /* Run this once from the editor (select it, click Run) to send yourself a test notification
-   and to grant the script permission to reach ntfy.sh. */
+   and to grant the script permission to send email for you. */
 function testNotification() {
   var code = PropertiesService.getScriptProperties().getProperty("FAMILY_CODE");
   var out = doPost({ postData: { contents: JSON.stringify({
