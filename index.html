@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Maalouly Family's Secret Santa</title>
 <meta name="robots" content="noindex">
+<!-- Only these places may be used: Firebase's code and database, Google fonts, and the notification relay.
+     Images, voice notes and links to anywhere else are refused, so a post can't track or redirect readers. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob: data:; connect-src https://firestore.googleapis.com https://script.google.com https://script.googleusercontent.com; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@400;600;800&family=Lalezar&family=Tajawal:wght@400;500;800&display=swap">
 <style>
@@ -267,7 +271,7 @@ footer{text-align:center;color:var(--muted);font-size:.85rem}
     <h2 data-i18n="gateTitle"></h2>
     <p class="hint" style="margin:0" data-i18n="gateHint"></p>
     <form id="gate-form" autocomplete="off">
-      <input id="gate-code" type="password" inputmode="numeric" maxlength="40" required>
+      <input id="gate-code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" required>
       <button class="btn" type="submit" id="gate-btn" data-i18n="gateBtn"></button>
     </form>
     <div class="err" id="gate-err" hidden></div>
@@ -560,7 +564,7 @@ function makeDb(code){
     const c=hash(p.id); const el=h("article",{class:"tag c"+(c%4)}); el.style.setProperty("--r",((c%7)-3)*.6+"deg");
     el.append(draw(DECOS.includes(p.deco)?p.deco:DECOS[c%DECOS.length],"deco"));
     let body; // the editable text: the note itself, or a photo/voice caption
-    if(p.kind==="image" && p.image){ const img=h("img",{class:"photo",alt:p.text||t("photoAlt"),loading:"lazy"}); img.src=p.image; el.append(img); body=h("div",{class:"caption",dir:"auto"}); }
+    if(p.kind==="image" && typeof p.image==="string" && /^data:image\/(jpeg|png|webp);base64,/.test(p.image)){ const img=h("img",{class:"photo",alt:p.text||t("photoAlt"),loading:"lazy"}); img.src=p.image; el.append(img); body=h("div",{class:"caption",dir:"auto"}); }
     else if(p.kind==="voice"){ const holder=h("div"); const b=h("button",{class:"voice-btn",type:"button"}, h("span",{class:"play"},draw("play")), h("span",{text:t("play")}));
       b.addEventListener("click",()=>playVoice(p,holder)); holder.append(b); el.append(holder); body=h("div",{class:"caption",dir:"auto"}); }
     else body=h("div",{class:"text",dir:"auto"});
@@ -900,6 +904,12 @@ function makeDb(code){
     if(!/^[A-Za-z0-9_-]{1,40}$/.test(c)){ gateErr.textContent=t("gateWrong"); gateErr.hidden=false; return; } unlock(c,false); });
   $("#forget").addEventListener("click",()=>{ try{ localStorage.removeItem("ss-code"); }catch(e){} location.reload(); });
   let saved=null; try{ saved=localStorage.getItem("ss-code"); }catch(e){}
+  /* A link ending in #k=<code> opens the mailbox without typing the code. The code is taken out of
+     the address straight away so it doesn't stay in the tab, the history or a shared screenshot. */
+  if(location.hash.startsWith("#k=")){
+    saved=decodeURIComponent(location.hash.slice(3));
+    history.replaceState(null,"",location.pathname+location.search);
+  }
   if(saved && /^[A-Za-z0-9_-]{1,40}$/.test(saved)) unlock(saved,true);
 })();
 </script>
