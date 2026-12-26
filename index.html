@@ -253,9 +253,9 @@ const STR = {
     p3: "Before the big reveal, one last game. Let's find out who in this family is the best detective!",
     sign: "With all our love ❤️",
     gameTitle: "Who's whose Secret Santa?",
-    gameHint: "Pick your guess for each person. Guesses are anonymous, like the posts. Think carefully: once you lock them in, that's it! Then you'll see the family's favourite guesses.",
+    gameHint: "Pick your guess for each person. Guesses are anonymous, like the posts. Each phone gets one vote, and you can change yours until the reveal. Once you've locked yours in, you'll see the family's favourite guesses.",
     pick: "Pick a name…", santaOf: n => `Who is ${n}'s Secret Santa?`, row: n => n,
-    save: "Lock in my guesses", saved: "Locked in. Khalas, no changing your mind now! 🔒",
+    save: "Lock in my guesses", update: "Update my guesses", saved: "Locked in! Changed your mind? Pick again and tap Update.",
     needOne: "Pick at least one guess first.", saveFail: "Couldn't save your guesses. Check your connection and try again.",
     top: (n, c, t) => `Family's top guess: ${n} (${c} of ${t})`, noGuesses: "No guesses yet",
     loading: "Unwrapping the family list…", gateBtn: "Let me guess",
@@ -274,9 +274,9 @@ const STR = {
     p3: "قبل ما ينكشف السر، لعبة أخيرة. يلا نشوف مين أشطر محقّق بالعيلة!",
     sign: "مع كل محبتنا ❤️",
     gameTitle: "مين بابا نويل السرّي لمين؟",
-    gameHint: "اختاروا تخمينكم لكل شخص. التخمينات بلا أسماء، متل الرسائل. فكّروا منيح: بس تثبّتوا، خلص! وبعدها بتشوفوا شو خمّنت العيلة.",
+    gameHint: "اختاروا تخمينكم لكل شخص. التخمينات بلا أسماء، متل الرسائل. كل تلفون إلو صوت واحد، وفيكم تغيّروه لوقت الكشف. بس تثبّتوا تخميناتكم، بتشوفوا شو خمّنت العيلة.",
     pick: "اختاروا اسماً…", santaOf: n => `مين بابا نويل السرّي لـ${n}؟`, row: n => n,
-    save: "ثبّت تخميناتي", saved: "تثبّتت. خلص، ما في رجعة! 🔒",
+    save: "ثبّت تخميناتي", update: "عدّل تخميناتي", saved: "تثبّتت! غيّرتوا رأيكم؟ اختاروا من جديد واضغطوا عدّل.",
     needOne: "اختاروا تخميناً واحداً على الأقل.", saveFail: "ما قدرنا نحفظ تخميناتكم. تحقّقوا من الاتصال وجرّبوا مجدداً.",
     top: (n, c, t) => `تخمين العيلة الأول: ${n} (${c} من ${t})`, noGuesses: "ما في تخمينات بعد",
     loading: "عم نفتح لائحة العيلة…", gateBtn: "خلّيني خمّن",
@@ -354,7 +354,7 @@ function renderRows() {
   const ul = $("#rows"); ul.replaceChildren();
   people.forEach((p, i) => {
     const id = "g-" + p.id;
-    const sel = h("select", { id }); if (lockedIn) sel.disabled = true;
+    const sel = h("select", { id });
     sel.append(h("option", { value: "", text: t("pick") }));
     for (const q of people) if (q.id !== p.id) { const o = h("option", { value: q.id, text: q.name }); if (mine[p.id] === q.id) o.selected = true; sel.append(o); }
     sel.addEventListener("change", () => { if (sel.value) mine[p.id] = sel.value; else delete mine[p.id]; store.set("ss-guesses", JSON.stringify(mine)); });
@@ -363,25 +363,22 @@ function renderRows() {
     ul.append(li);
   });
   $("#actions").hidden = !people.length;
-  $("#save").hidden = lockedIn;
-  if (lockedIn) { const m = $("#save-msg"); m.className = "msg ok"; m.textContent = t("saved"); }
+  $("#save").firstElementChild.textContent = t(lockedIn ? "update" : "save");
 }
 function lock(picks) {
   lockedIn = true; store.set("ss-guessed", "1");
   if (picks) { mine = picks; store.set("ss-guesses", JSON.stringify(picks)); }
 }
 $("#save").addEventListener("click", async () => {
-  if (lockedIn) return;
   const msg = $("#save-msg"); msg.className = "msg";
   const picks = {}; for (const [k, v] of Object.entries(mine)) if (people.some(p => p.id === k) && people.some(p => p.id === v)) picks[k] = v;
   if (!Object.keys(picks).length) { msg.textContent = t("needOne"); msg.classList.add("err"); return; }
   const btn = $("#save"); btn.disabled = true;
   try {
-    const ref = doc(fs, "families/" + code + "/guesses/" + myId);
-    const before = await getDoc(ref);   // this device already voted: keep that vote
-    if (before.exists()) { lock(before.data().picks); renderRows(); return; }
-    await setDoc(ref, { picks, at: Date.now() });
-    lock(picks); confetti(); renderRows();
+    // one document per device: saving again replaces this device's earlier guesses, it never adds a vote
+    await setDoc(doc(fs, "families/" + code + "/guesses/" + myId), { picks, at: Date.now() });
+    const first = !lockedIn; lock(picks); if (first) confetti(); renderRows();
+    msg.textContent = t("saved"); msg.classList.add("ok");
   } catch (e) { msg.textContent = t("saveFail"); msg.classList.add("err"); }
   finally { btn.disabled = false; }
 });
